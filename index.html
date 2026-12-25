@@ -504,7 +504,7 @@ dialog::backdrop { background: rgba(21, 19, 43, .5); }
 .keys span:nth-child(odd) { display: flex; gap: 4px; }
 
 .toast {
-  position: fixed; inset-inline-start: 50%; bottom: 22px; transform: translate(50%, 12px);
+  position: fixed; inset: auto; inset-inline-start: 50%; bottom: 22px; transform: translate(50%, 12px); margin: 0; border: 0;
   background: var(--side); color: var(--side-ink);
   padding: 11px 16px; border-radius: 12px; font-size: 14px; box-shadow: var(--lift);
   display: flex; gap: 14px; align-items: center; max-width: calc(100vw - 32px);
@@ -1103,6 +1103,9 @@ body:not([data-view="today"], [data-view="board"], [data-view="agenda"], [data-v
 }
 @media (max-width: 640px) {
   .tdy { gap: 26px; }
+  table.t .share { width: 44px; }
+  table.t th, table.t td { padding-inline: 5px; }
+  .panel { padding-inline: 14px; }
   .sw-color { padding: 20px 18px 18px; min-height: 120px; }
   .sw-color > .i, .sw-color > img.logo { width: 36px; height: 36px; top: 16px; inset-inline-end: 16px; }
   .sw-label { padding: 12px 14px 14px; }
@@ -1119,6 +1122,13 @@ body:not([data-view="today"], [data-view="board"], [data-view="agenda"], [data-v
   body.adding .add > .primary, body.adding .add > .paste-btn { display: inline-flex !important; }
   .pick2.three { grid-template-columns: 1fr 1fr 1fr; }
   #palDlg { width: 100vw; margin-top: auto; }
+}
+.cl-item input[type="text"] { min-width: 0; width: 0; flex: 1 1 0; }
+#clNew { min-width: 0; }
+@media (max-width: 350px) {
+  .col-tabs button { min-width: 0; }
+  .col-tabs button .i { display: none; }
+  table.t .share { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; animation: none !important; } }
 </style>
@@ -1453,7 +1463,7 @@ body:not([data-view="today"], [data-view="board"], [data-view="agenda"], [data-v
       <img id="lkImg" alt="" referrerpolicy="no-referrer">
       <div><b id="lkSite"></b><p id="lkDesc"></p></div>
     </div>
-    <div class="field"><label for="lkUrl">اللينك</label><input id="lkUrl" type="url" dir="ltr" inputmode="url" placeholder="https://"></div>
+    <div class="field"><label for="lkUrl">اللينك</label><input id="lkUrl" type="text" autocomplete="off" dir="ltr" inputmode="url" placeholder="https://"></div>
     <div class="field"><label for="lkTitle">اسمه</label><input id="lkTitle" type="text" maxlength="200" placeholder="بيتكتب لوحده لو الموقع سمح"></div>
     <div class="field"><label for="lkNote">بيساعدني في إيه؟</label><textarea id="lkNote" maxlength="1000" placeholder="مثلاً: موكابات مجانية لبوستات لومة، أو شرح أنيميشن لوجو في After Effects"></textarea></div>
     <div class="grid2">
@@ -1684,7 +1694,7 @@ body:not([data-view="today"], [data-view="board"], [data-view="agenda"], [data-v
   </div>
 </dialog>
 
-<div class="toast" id="toast" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastUndo" hidden>تراجع</button></div>
+<div class="toast" id="toast" popover="manual" role="status" aria-live="polite"><span id="toastMsg"></span><button id="toastUndo" hidden>تراجع</button></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js" integrity="sha384-GFr3yTh5lJznCbZfpTtXnwboFsxqtTQoeTZCRHhE0579KrRmlCzen5AA8ohaB5ug" crossorigin="anonymous"></script>
 <script>
@@ -1763,6 +1773,9 @@ const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]`
   : v && typeof v === 'object' ? `{${Object.keys(v).filter(k => v[k] !== undefined).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',')}}`
   : JSON.stringify(v ?? null);
 const KINDS = ['workspaces', 'tasks', 'links'];
+// يشيل عنصر بعينه، ولو مش موجود (اتمسح من جهاز تاني) ما يلمسش غيره. و"putBack" بيرجّعه مكانه
+const drop = (list, x) => { const i = list.findIndex(y => y.id === x.id); if (i >= 0) list.splice(i, 1); return i; };
+const putBack = (list, x, i) => { if (!list.some(y => y.id === x.id)) list.splice(i < 0 ? list.length : i, 0, x); };
 const listOf = kind => (db[kind] ||= []);
 const cacheKey = () => `shoghli-cloud-${user.id}`;
 function writeCache() { try { localStorage.setItem(cacheKey(), JSON.stringify({ db, snap })); } catch {} }
@@ -1801,7 +1814,8 @@ function applyRow(kind, r) {
   const j = canon(r.data);
   snap[kind][r.id] = j;
   if (local && canon(local) === j) return false;
-  if (i >= 0) list[i] = r.data; else list.push(r.data);
+  // نحدّث نفس العنصر مش نبدّله: نافذة مفتوحة أو زرار "تراجع" ممكن يكون ماسكه
+  if (local) { Object.keys(local).forEach(k => delete local[k]); Object.assign(local, r.data); } else list.push(r.data);
   return true;
 }
 const sortWs = () => db.workspaces.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
@@ -2022,6 +2036,7 @@ function clean(kind, x) {
     if (x.repeat && !REPEAT[x.repeat]) x.repeat = '';
     if (x.rday !== undefined && !(Number.isInteger(x.rday) && x.rday >= 1 && x.rday <= 31)) delete x.rday;
     if (x.checklist && !Array.isArray(x.checklist)) x.checklist = [];
+    x.checklist?.forEach?.((c, i, l) => { if (!c || typeof c !== 'object') l[i] = { id: uid(), text: String(c ?? ''), done: false }; else { if (!SAFE_ID.test(String(c.id))) c.id = uid(); c.text = String(c.text ?? ''); } });
     if (x.kind !== undefined && !KIND[x.kind]) x.kind = '';
     for (const k of ['client', 'size', 'ref', 'phone']) if (x[k] !== undefined && typeof x[k] !== 'string') delete x[k];
     if (x.phone && !/^[+\d][\d\s-]{5,20}$/.test(x.phone)) x.phone = '';
@@ -2916,7 +2931,7 @@ $('#meForm').addEventListener('submit', () => {
 /* ---------- المحفوظات: لينكات وفيديوهات ومواقع مفيدة للشغل ---------- */
 const LINK_CATS = ['إلهام تصميم', 'أدوات ومواقع', 'كورسات وشروحات', 'خطوط وموكابات', 'أفكار محتوى', 'دعم فني'];
 const firstUrl = s => (String(s || '').match(/https?:\/\/[^\s<>"']+/i) || [])[0] || '';
-const normUrl = s => { s = String(s || '').trim(); if (!s) return ''; if (!/^https?:\/\//i.test(s)) s = 'https://' + s; try { return new URL(s).href; } catch { return ''; } };
+const normUrl = s => { s = String(s || '').trim(); if (!s) return ''; if (!/^https?:\/\//i.test(s)) s = 'https://' + s; try { const u = new URL(s); return /^(localhost|[^\s%]+\.[^\s%]{2,})$/i.test(u.hostname) ? u.href : ''; } catch { return ''; } };
 const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 const linkCats = () => [...new Set([...db.links.map(l => l.cat).filter(Boolean), ...LINK_CATS])];
 const matchLink = l => !ui.q || [l.title, l.note, l.cat, l.url, l.site].join(' ').toLowerCase().includes(ui.q.toLowerCase());
@@ -3018,15 +3033,15 @@ $('#linkForm').addEventListener('submit', e => {
   toast(dup ? 'اللينك ده كان محفوظ، واتحدّث' : editingLink ? 'اتحفظ التعديل' : 'اتحفظ في المحفوظات');
 });
 $('#lkDelete').addEventListener('click', () => {
-  const l = editingLink, idx = db.links.indexOf(l);
-  db.links.splice(idx, 1); $('#linkDlg').close(); save(); render();
-  toast(`اتمسح "${l.title || hostOf(l.url)}"`, () => { db.links.splice(idx, 0, l); save(); render(); });
+  const l = editingLink, idx = drop(db.links, l);
+  $('#linkDlg').close(); save(); render();
+  toast(`اتمسح "${l.title || hostOf(l.url)}"`, () => { putBack(db.links, l, idx); save(); render(); });
 });
 function linkToTask(id) {
   const l = db.links.find(x => x.id === id); if (!l) return;
   const t = { id: uid(), title: l.title || hostOf(l.url), notes: [l.note, l.url].filter(Boolean).join('\n'), ws: l.ws || db.workspaces[0]?.id, status: 'todo', due: '', time: '', prio: 0, repeat: '', checklist: [], created: Date.now(), order: Date.now() };
   db.tasks.push(t); save(); render();
-  toast(`اتعمل تاسك "${t.title}" في «لسه»`, () => { db.tasks.splice(db.tasks.indexOf(t), 1); save(); render(); });
+  toast(`اتعمل تاسك "${t.title}" في «لسه»`, () => { drop(db.tasks, t); save(); render(); });
 }
 // مشاركة من تطبيق تاني (Share → شغلي) أو ?save=لينك
 function handleShare() {
@@ -3197,6 +3212,7 @@ function toast(msg, undo) {
   const u = $('#toastUndo');
   u.hidden = !undo;
   u.onclick = () => { undo(); $('#toast').classList.remove('show'); };
+  try { $('#toast').hidePopover(); $('#toast').showPopover(); } catch {}
   $('#toast').classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $('#toast').classList.remove('show'), 5000);
@@ -3275,7 +3291,7 @@ $('#addForm').addEventListener('submit', e => {
   syncAddControls(); renderUnderstood();
   save(); render();
   toast(`اتضاف "${title}"${t.due ? ` ${whenText(t.due)}` : ''}${t.time ? ` الساعة ${fmtTime(t.time)}` : ''}`, () => {
-    db.tasks.splice(db.tasks.indexOf(t), 1); save(); render();
+    drop(db.tasks, t); save(); render();
   });
   $('#addTitle').focus();
 });
@@ -4097,11 +4113,10 @@ $('#taskForm').addEventListener('submit', () => {
 });
 $('#fCancel').addEventListener('click', () => $('#taskDlg').close());
 $('#fDelete').addEventListener('click', () => {
-  const t = editing, idx = db.tasks.indexOf(t);
-  db.tasks.splice(idx, 1);
+  const t = editing, idx = drop(db.tasks, t);
   $('#taskDlg').close();
   save(); render();
-  toast(`اتمسح "${t.title}"`, () => { db.tasks.splice(idx, 0, t); save(); render(); });
+  toast(`اتمسح "${t.title}"`, () => { putBack(db.tasks, t, idx); save(); render(); });
 });
 
 /* postpone */
@@ -4239,7 +4254,8 @@ $('#importFile').addEventListener('change', async e => {
     const data = JSON.parse(await f.text());
     if (!Array.isArray(data.tasks) || !Array.isArray(data.workspaces)) throw 0;
     if (!confirm(`هتستبدل كل التاسكات الحالية بـ ${data.tasks.length} تاسك من الملف. تكمل؟`)) return;
-    db = data; migrate(); save(); render(); $('#menuDlg').close();
+    db = { ...data, links: Array.isArray(data.links) ? data.links : db.links || [], settings: data.settings && typeof data.settings === 'object' && Object.keys(data.settings).length ? data.settings : db.settings || {} };
+    migrate(); save(); render(); $('#menuDlg').close();
     toast('اترجعت النسخة الاحتياطية');
   } catch { toast('الملف ده مش نسخة احتياطية من شغلي.'); }
   e.target.value = '';
